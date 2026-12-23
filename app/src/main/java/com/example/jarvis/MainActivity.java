@@ -5,8 +5,12 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.MediaPlayer;
+import android.net.Uri;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.speech.RecognizerIntent;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
@@ -20,6 +24,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -39,6 +45,9 @@ public class MainActivity extends Activity {
     private TextView modelChip;
     private TextView agentChip;
     private TextView statusLine;
+    private OrbView orb;
+    private MediaPlayer speechPlayer;
+    private boolean speaking = false;
 
     private JSONObject conv;
     private JSONArray messages;
@@ -100,6 +109,10 @@ public class MainActivity extends Activity {
         chats.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
         chats.setOnClickListener(v -> startActivity(new Intent(this, ConversationsActivity.class)));
         bar.addView(chats);
+        TextView listen = Ui.text(this, "Listen", 13.5f, Ui.TEXT, true);
+        listen.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        listen.setOnClickListener(v -> listenToLastReply());
+        bar.addView(listen);
         TextView menu = Ui.text(this, "\u2630", 22f, Ui.TEXT, false);
         menu.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
         menu.setContentDescription("Menu");
@@ -124,6 +137,11 @@ public class MainActivity extends Activity {
         chips.addView(agentChip);
         root.addView(chips);
         root.addView(Ui.divider(this));
+
+        orb = new OrbView(this);
+        orb.setContentDescription("Assistant activity orb");
+        root.addView(orb, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 104)));
 
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -328,6 +346,7 @@ public class MainActivity extends Activity {
             return;
         }
         input.setText("");
+        stopSpeech();
         try {
             messages.put(new JSONObject().put("role", "user").put("content", text));
             if ("New chat".equals(conv.optString("title"))) {
@@ -347,6 +366,7 @@ public class MainActivity extends Activity {
         scrollDown();
         streaming = true;
         stopRequested = false;
+        if (orb != null) orb.setTalking(true);
         sendBtn.setText("Stop");
         statusLine.setText("Connecting\u2026");
         final StringBuilder full = new StringBuilder();
@@ -408,6 +428,7 @@ public class MainActivity extends Activity {
                     throw new Api.ApiException(code, Api.friendly(code, err));
                 }
                 String ct = conn.getContentType() == null ? "" : conn.getContentType();
+                boolean gotAny = false;
                 if (ct.contains("application/json")) {
                     String raw = Api.readAll(conn.getInputStream());
                     JSONObject jo = new JSONObject(raw);
@@ -441,6 +462,7 @@ public class MainActivity extends Activity {
                                 String piece = delta.optString("content", "");
                                 if (piece != null && !piece.isEmpty()) {
                                     full.append(piece);
+                                    gotAny = true;
                                     final String soFar = full.toString();
                                     final boolean first = !stopRequested;
                                     runOnUiThread(() -> {
@@ -477,6 +499,7 @@ public class MainActivity extends Activity {
 
     private void finishReply(TextView bubble, String text, boolean stopped, Exception err) {
         streaming = false;
+        updateOrb();
         sendBtn.setText("Send");
         statusLine.setText("");
         if (err != null) {
@@ -509,6 +532,7 @@ public class MainActivity extends Activity {
     private void stopStreaming() {
         if (!streaming) return;
         stopRequested = true;
+        updateOrb();
         statusLine.setText("Stopping\u2026");
         final HttpURLConnection c = streamConn;
         if (c != null) {
@@ -519,6 +543,101 @@ public class MainActivity extends Activity {
                 }
             }).start();
         }
+    }
+
+    private void updateOrb() {
+        if (orb != null) orb.setTalking(streaming || speaking);
+    }
+
+    /** Reads the last assistant reply aloud with the server voice. The orb moves while it plays. */
+    private void listenToLastReply() {
+        if (streaming) {
+            Ui.toast(this, "Wait for the reply to finish first.");
+            return;
+        }
+        String reply = "";
+        if (messages != null) {
+            for (int i = messages.length() - 1; i >= 0; i--) {
+                JSONObject m = messages.optJSONObject(i);
+                if (m != null && "assistant".equals(m.optString("role"))) {
+                    reply = m.optString("content", "");
+                    break;
+                }
+            }
+        }
+        final String text = reply.trim();
+        if (text.isEmpty()) {
+            Ui.toast(this, "No reply to read yet.");
+            return;
+        }
+        stopSpeech();
+        statusLine.setText("Creating voice\u2026");
+        final String spoken = text.length() > 5000 ? text.substring(0, 5000) : text;
+        Ui.async(this, () -> {
+            String body = new JSONObject().put("text", spoken).toString();
+            byte[] bytes = Api.postForBytes(this, "/v1/speech/synthesize", body, 300000);
+            File f = new File(getCacheDir(), "sevz_chat_tts.wav");
+            try (FileOutputStream fo = new FileOutputStream(f)) {
+                fo.write(bytes);
+            }
+            return f.getAbsolutePath();
+        }, (res, err) -> {
+            if (err != null) {
+                statusLine.setText("");
+                Ui.alert(this, "Voice", "The server could not make voice audio.\n\n" + err.getMessage());
+                return;
+            }
+            try {
+                speaking = true;
+                updateOrb();
+                statusLine.setText("Speaking\u2026");
+                speechPlayer = MediaPlayer.create(this, Uri.fromFile(new File(res)));
+                if (speechPlayer == null) {
+                    stopSpeech();
+                    statusLine.setText("");
+                    Ui.toast(this, "Could not play the audio.");
+                    return;
+                }
+                speechPlayer.setOnCompletionListener(mp -> {
+                    stopSpeech();
+                    statusLine.setText("");
+                });
+                speechPlayer.start();
+            } catch (Exception e) {
+                stopSpeech();
+                statusLine.setText("");
+                Ui.toast(this, "Play failed: " + e.getMessage());
+            }
+        });
+    }
+
+    private void stopSpeech() {
+        speaking = false;
+        if (speechPlayer != null) {
+            try {
+                if (speechPlayer.isPlaying()) speechPlayer.stop();
+            } catch (Exception ignored) {
+            }
+            try {
+                speechPlayer.release();
+            } catch (Exception ignored) {
+            }
+            speechPlayer = null;
+        }
+        updateOrb();
+    }
+
+    @Override
+    protected void onStop() {
+        stopSpeech();
+        if (statusLine != null) statusLine.setText("");
+        super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopSpeech();
+        super.onDestroy();
     }
 
     private void onMic() {
