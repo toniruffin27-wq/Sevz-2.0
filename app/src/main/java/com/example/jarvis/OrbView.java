@@ -159,9 +159,9 @@ public class OrbView extends View implements Choreographer.FrameCallback {
         float ox = cx + e * baseR * 0.62f * (float) Math.sin(time * 1.7f);
         float oy = cy + e * baseR * 0.42f * (float) Math.sin(time * 2.3f + 0.8f);
 
-        float hue = 0.56f + 0.11f * (float) Math.sin(time * 0.45f)
-                + 0.07f * e * (float) Math.sin(time * 1.9f);
-        hue = ((hue % 1f) + 1f) % 1f;
+        // Android hue is in degrees (0..360). Keep it in the blue-violet range.
+        float hue = 212f + 38f * (float) Math.sin(time * 0.45f)
+                + 24f * e * (float) Math.sin(time * 1.9f);
         hsv[0] = hue;
         hsv[1] = 0.72f + 0.16f * e;
         hsv[2] = 0.96f;
@@ -205,7 +205,7 @@ public class OrbView extends View implements Choreographer.FrameCallback {
         // Core orb with a soft inner light.
         paint.setColor(withAlpha(color, 240));
         canvas.drawCircle(ox, oy, radius, paint);
-        hsv[0] = hue + 0.03f;
+        hsv[0] = hue + 18f;
         hsv[1] = 0.42f;
         hsv[2] = 1f;
         int brightCore = Color.HSVToColor(hsv);

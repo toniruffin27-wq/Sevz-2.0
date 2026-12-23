@@ -35,6 +35,8 @@ public final class Api {
         }
     }
 
+    private static final String NO_KEY = "No API key. Open Settings and enter the key.";
+
     public static String base(Context c) {
         String url = Prefs.getUrl(c);
         if (url == null) return "";
@@ -73,6 +75,9 @@ public final class Api {
         if (base(c).isEmpty()) {
             throw new ApiException(0, "No server address. Open Settings and enter the server URL.");
         }
+        if (Prefs.getKey(c).isEmpty()) {
+            throw new ApiException(401, NO_KEY);
+        }
         HttpURLConnection conn = null;
         try {
             conn = open(c, method, path, readTimeout);
@@ -108,6 +113,9 @@ public final class Api {
         if (base(c).isEmpty()) {
             throw new ApiException(0, "No server address. Open Settings and enter the server URL.");
         }
+        if (Prefs.getKey(c).isEmpty()) {
+            throw new ApiException(401, NO_KEY);
+        }
         HttpURLConnection conn = null;
         try {
             conn = open(c, "GET", path, readTimeout);
@@ -137,6 +145,9 @@ public final class Api {
     public static byte[] postForBytes(Context c, String path, String jsonBody, int readTimeout) throws ApiException {
         if (base(c).isEmpty()) {
             throw new ApiException(0, "No server address. Open Settings and enter the server URL.");
+        }
+        if (Prefs.getKey(c).isEmpty()) {
+            throw new ApiException(401, NO_KEY);
         }
         HttpURLConnection conn = null;
         try {
@@ -174,6 +185,9 @@ public final class Api {
                                 String title, int readTimeout) throws ApiException {
         if (base(c).isEmpty()) {
             throw new ApiException(0, "No server address. Open Settings and enter the server URL.");
+        }
+        if (Prefs.getKey(c).isEmpty()) {
+            throw new ApiException(401, NO_KEY);
         }
         HttpURLConnection conn = null;
         try {
@@ -241,7 +255,12 @@ public final class Api {
     public static String friendly(int code, String body) {
         String d = detailOf(body);
         String tail = d.isEmpty() ? "" : " " + d;
-        if (code == 401) return "Wrong API key. Open Settings and check the key." + (d.isEmpty() ? "" : " (" + d + ")");
+        if (code == 401) {
+            if (d.toLowerCase().contains("missing authorization")) {
+                return "No API key was sent. Open Settings and enter the key.";
+            }
+            return "Wrong API key. Open Settings and check the key." + (d.isEmpty() ? "" : " (" + d + ")");
+        }
         if (code == 403) return "The server refused this action (403)." + tail;
         if (code == 404) return d.isEmpty() ? "Not found on the server." : d;
         if (code == 422) return "The server did not accept the request (422)." + tail;

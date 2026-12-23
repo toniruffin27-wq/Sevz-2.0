@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
 
     private static final int REQ_VOICE = 101;
     private static final int REQ_MIC_PERM = 102;
+    private static final String NO_KEY_HINT = "No API key. Tap here to open Settings.";
 
     private LinearLayout messagesBox;
     private ScrollView scroll;
@@ -91,6 +92,11 @@ public class MainActivity extends Activity {
         super.onResume();
         String cur = Prefs.currentConversationId(this);
         if (!cur.isEmpty() && !cur.equals(loadedConvId)) loadConversation(cur);
+        if (Prefs.getKey(this).isEmpty()) {
+            statusLine.setText(NO_KEY_HINT);
+        } else if (NO_KEY_HINT.equals(statusLine.getText().toString())) {
+            statusLine.setText("");
+        }
         refreshInfo();
     }
 
@@ -153,6 +159,7 @@ public class MainActivity extends Activity {
 
         statusLine = Ui.text(this, "", 12f, Ui.MUTED, false);
         statusLine.setPadding(Ui.dp(this, 16), Ui.dp(this, 0), Ui.dp(this, 16), Ui.dp(this, 4));
+        statusLine.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         root.addView(statusLine);
 
         root.addView(Ui.divider(this));
@@ -342,6 +349,11 @@ public class MainActivity extends Activity {
         if (text.isEmpty()) return;
         if (Api.base(this).isEmpty()) {
             Ui.toast(this, "Set the server URL in Settings first.");
+            startActivity(new Intent(this, SettingsActivity.class));
+            return;
+        }
+        if (Prefs.getKey(this).isEmpty()) {
+            Ui.toast(this, "Enter your API key in Settings first.");
             startActivity(new Intent(this, SettingsActivity.class));
             return;
         }
