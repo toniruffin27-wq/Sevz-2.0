@@ -158,11 +158,11 @@ public class ConnectorsActivity extends Activity {
         });
     }
 
-    private void addBtn(LinearLayout row, String label, Runnable action) {
+    private void addBtn(LinearLayout row, String label, android.view.View.OnClickListener click) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         p.setMargins(Ui.dp(this, 6), 0, 0, 0);
-        row.addView(Ui.smallButton(this, label, v -> action.run()), p);
+        row.addView(Ui.smallButton(this, label, click), p);
     }
 
     private void loadTools() {

@@ -205,7 +205,11 @@ public class AgentsActivity extends Activity {
                         actions.setPadding(0, Ui.dp(this, 6), 0, 0);
                         actions.addView(Ui.smallButton(this, "Message", v -> Ui.prompt(this, "Message agent " + id, "Message", "", true, false, text -> {
                             if (text.trim().isEmpty()) return;
-                            post("/v1/agents/" + enc(id) + "/message", new JSONObject().put("message", text).toString(), "Message sent");
+                            try {
+                                post("/v1/agents/" + enc(id) + "/message", new JSONObject().put("message", text).toString(), "Message sent");
+                            } catch (Exception e) {
+                                out.setText(e.getMessage());
+                            }
                         })));
                         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
