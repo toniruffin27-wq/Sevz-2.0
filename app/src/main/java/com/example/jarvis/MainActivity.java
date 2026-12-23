@@ -10,6 +10,8 @@ import android.net.Uri;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.speech.RecognizerIntent;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -31,13 +33,13 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Locale;
 
 /** Main chat screen: streaming replies, stop, voice input, model and agent chips. */
 public class MainActivity extends Activity {
 
     private static final int REQ_VOICE = 101;
     private static final int REQ_MIC_PERM = 102;
-    private static final String NO_KEY_HINT = "No API key. Tap here to open Settings.";
 
     private LinearLayout messagesBox;
     private ScrollView scroll;
@@ -49,6 +51,11 @@ public class MainActivity extends Activity {
     private OrbView orb;
     private MediaPlayer speechPlayer;
     private boolean speaking = false;
+    private TextToSpeech deviceTts;
+    private boolean deviceTtsReady = false;
+    private boolean deviceTtsFailed = false;
+    private String pendingSpeech = null;
+    private int ttsSeq = 0;
 
     private JSONObject conv;
     private JSONArray messages;
@@ -93,8 +100,8 @@ public class MainActivity extends Activity {
         String cur = Prefs.currentConversationId(this);
         if (!cur.isEmpty() && !cur.equals(loadedConvId)) loadConversation(cur);
         if (Prefs.getKey(this).isEmpty()) {
-            statusLine.setText(NO_KEY_HINT);
-        } else if (NO_KEY_HINT.equals(statusLine.getText().toString())) {
+            statusLine.setText("No API key. Tap here to open Settings.");
+        } else if ("No API key. Tap here to open Settings.".equals(statusLine.getText().toString())) {
             statusLine.setText("");
         }
         refreshInfo();
@@ -444,8 +451,8 @@ public class MainActivity extends Activity {
                 if (ct.contains("application/json")) {
                     String raw = Api.readAll(conn.getInputStream());
                     JSONObject jo = new JSONObject(raw);
-                    String reply = jo.optJSONArray("choices").getJSONObject(0)
-                            .optJSONObject("message").optString("content", "");
+                    JSONObject msgObj = jo.optJSONArray("choices").getJSONObject(0).optJSONObject("message");
+                    String reply = (msgObj == null || msgObj.isNull("content")) ? "" : msgObj.optString("content", "");
                     full.append(reply);
                     final String soFar = full.toString();
                     runOnUiThread(() -> {
@@ -471,8 +478,9 @@ public class MainActivity extends Activity {
                                 JSONObject delta = choice.optJSONObject("delta");
                                 if (delta == null) delta = choice.optJSONObject("message");
                                 if (delta == null) continue;
+                                if (delta.isNull("content")) continue;
                                 String piece = delta.optString("content", "");
-                                if (piece != null && !piece.isEmpty()) {
+                                if (!piece.isEmpty()) {
                                     full.append(piece);
                                     gotAny = true;
                                     final String soFar = full.toString();
@@ -596,7 +604,7 @@ public class MainActivity extends Activity {
         }, (res, err) -> {
             if (err != null) {
                 statusLine.setText("");
-                Ui.alert(this, "Voice", "The server could not make voice audio.\n\n" + err.getMessage());
+                speakOnDevice(text);
                 return;
             }
             try {
@@ -624,6 +632,7 @@ public class MainActivity extends Activity {
     }
 
     private void stopSpeech() {
+        boolean wasSpeaking = speaking;
         speaking = false;
         if (speechPlayer != null) {
             try {
@@ -636,7 +645,100 @@ public class MainActivity extends Activity {
             }
             speechPlayer = null;
         }
+        if (wasSpeaking && deviceTts != null) {
+            try {
+                deviceTts.stop();
+            } catch (Exception ignored) {
+            }
+        }
         updateOrb();
+    }
+
+    /** Uses the tablet voice when the server has no voice audio. */
+    private void speakOnDevice(String text) {
+        if (deviceTtsReady && deviceTts != null) {
+            startDeviceSpeech(text);
+            return;
+        }
+        if (deviceTtsFailed) {
+            statusLine.setText("");
+            Ui.alert(this, "Voice", "The server could not make voice audio, and this tablet has no voice engine. Check the server voice settings, or install a text-to-speech engine on the tablet.");
+            return;
+        }
+        pendingSpeech = text;
+        statusLine.setText("Starting tablet voice\u2026");
+        if (deviceTts == null) {
+            deviceTts = new TextToSpeech(this, status -> runOnUiThread(() -> {
+                if (status == TextToSpeech.SUCCESS) {
+                    deviceTtsReady = true;
+                    deviceTts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                        @Override
+                        public void onStart(String id) {
+                        }
+
+                        @Override
+                        public void onDone(String id) {
+                            runOnUiThread(MainActivity.this::finishDeviceSpeech);
+                        }
+
+                        @Override
+                        public void onStop(String id, boolean interrupted) {
+                            runOnUiThread(MainActivity.this::finishDeviceSpeech);
+                        }
+
+                        @Override
+                        public void onError(String id) {
+                            runOnUiThread(MainActivity.this::finishDeviceSpeech);
+                        }
+                    });
+                    String t = pendingSpeech;
+                    pendingSpeech = null;
+                    if (t != null) startDeviceSpeech(t);
+                } else {
+                    deviceTtsFailed = true;
+                    pendingSpeech = null;
+                    statusLine.setText("");
+                    Ui.alert(this, "Voice", "The server could not make voice audio, and this tablet has no voice engine. Check the server voice settings, or install a text-to-speech engine on the tablet.");
+                }
+            }));
+        }
+    }
+
+    private void startDeviceSpeech(String text) {
+        if (deviceTts == null || !deviceTtsReady) return;
+        try {
+            int lang = deviceTts.setLanguage(Locale.getDefault());
+            if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
+                lang = deviceTts.setLanguage(Locale.US);
+            }
+            if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
+                deviceTtsReady = false;
+                deviceTtsFailed = true;
+                stopSpeech();
+                statusLine.setText("");
+                Ui.alert(this, "Voice", "This tablet has no voice for the reply language. Install a text-to-speech voice in the tablet settings.");
+                return;
+            }
+            speaking = true;
+            updateOrb();
+            statusLine.setText("Speaking\u2026");
+            int res = deviceTts.speak(text, TextToSpeech.QUEUE_FLUSH, (Bundle) null, "sevz-" + (++ttsSeq));
+            if (res != TextToSpeech.SUCCESS) {
+                stopSpeech();
+                statusLine.setText("");
+                Ui.toast(this, "The tablet voice could not speak.");
+            }
+        } catch (Exception e) {
+            stopSpeech();
+            statusLine.setText("");
+            Ui.toast(this, "The tablet voice could not speak.");
+        }
+    }
+
+    private void finishDeviceSpeech() {
+        if (!speaking) return;
+        stopSpeech();
+        if (statusLine != null) statusLine.setText("");
     }
 
     @Override
@@ -649,6 +751,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         stopSpeech();
+        if (deviceTts != null) {
+            try {
+                deviceTts.shutdown();
+            } catch (Exception ignored) {
+            }
+            deviceTts = null;
+        }
         super.onDestroy();
     }
 
