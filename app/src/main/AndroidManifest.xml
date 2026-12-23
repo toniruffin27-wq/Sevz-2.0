@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <application
+        android:label="SEVZ 2.0 AI"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".SettingsActivity" android:exported="false" />
+        <activity android:name=".ConversationsActivity" android:exported="false" />
+        <activity android:name=".ModelsActivity" android:exported="false" />
+        <activity android:name=".AgentsActivity" android:exported="false" />
+        <activity android:name=".MemoryActivity" android:exported="false" />
+        <activity android:name=".SkillsActivity" android:exported="false" />
+        <activity android:name=".KnowledgeActivity" android:exported="false" />
+        <activity android:name=".TracesActivity" android:exported="false" />
+        <activity android:name=".StatusActivity" android:exported="false" />
+        <activity android:name=".DigestActivity" android:exported="false" />
+        <activity android:name=".ConnectorsActivity" android:exported="false" />
+        <activity android:name=".SpeechActivity" android:exported="false" />
+    </application>
+</manifest>

@@ -1,253 +1,35 @@
 name: Build APK
-on: [push, workflow_dispatch]
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
 permissions:
   contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Create the app files
-        run: |
-          mkdir -p app/src/main/java/com/example/jarvis
-          cat > settings.gradle <<'END_OF_FILE'
-          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-          rootProject.name = 'SEVZ-AI'
-          include ':app'
-          END_OF_FILE
-          cat > build.gradle <<'END_OF_FILE'
-          plugins { id 'com.android.application' version '8.13.0' apply false }
-          END_OF_FILE
-          cat > app/build.gradle <<'END_OF_FILE'
-          plugins { id 'com.android.application' }
-          android {
-              namespace 'com.example.jarvis'
-              compileSdk 36
-              defaultConfig {
-                  applicationId 'com.example.jarvis'
-                  minSdk 29
-                  targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
-              }
-              compileOptions {
-                  sourceCompatibility JavaVersion.VERSION_17
-                  targetCompatibility JavaVersion.VERSION_17
-              }
-          }
-          END_OF_FILE
-          cat > app/src/main/AndroidManifest.xml <<'END_OF_FILE'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET" />
-              <application android:label="SEVZ 2.0 AI" android:allowBackup="false"
-                  android:usesCleartextTraffic="true"
-                  android:theme="@android:style/Theme.DeviceDefault.DayNight">
-                  <activity android:name=".MainActivity" android:exported="true"
-                      android:windowSoftInputMode="adjustResize"
-                      android:configChanges="orientation|screenSize|keyboardHidden">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-              </application>
-          </manifest>
-          END_OF_FILE
-          cat > app/src/main/java/com/example/jarvis/MainActivity.java <<'END_OF_FILE'
-          package com.example.jarvis;
 
-          import android.app.*;
-          import android.content.*;
-          import android.os.Bundle;
-          import android.speech.RecognizerIntent;
-          import android.text.InputType;
-          import android.view.*;
-          import android.widget.*;
-          import org.json.*;
-          import java.io.*;
-          import java.net.*;
-          import java.nio.charset.StandardCharsets;
-          import java.util.*;
-
-          public class MainActivity extends Activity {
-              private final JSONArray history = new JSONArray();
-              private SharedPreferences prefs;
-              private TextView log;
-              private ScrollView scroll;
-              private EditText input;
-              private Button send;
-
-              @Override
-              protected void onCreate(Bundle state) {
-                  super.onCreate(state);
-                  prefs = getSharedPreferences("jarvis", MODE_PRIVATE);
-                  int pad = (int) (16 * getResources().getDisplayMetrics().density);
-
-                  log = new TextView(this);
-                  log.setTextSize(17);
-                  log.setTextIsSelectable(true);
-                  log.setPadding(pad, pad, pad, pad);
-                  scroll = new ScrollView(this);
-                  scroll.addView(log);
-
-                  input = new EditText(this);
-                  input.setHint("Ask SEVZ");
-                  Button mic = new Button(this);
-                  mic.setText("\uD83C\uDFA4");
-                  mic.setContentDescription("Speak");
-                  mic.setOnClickListener(v -> listen());
-                  send = new Button(this);
-                  send.setText("Send");
-                  send.setOnClickListener(v -> send());
-
-                  LinearLayout bar = new LinearLayout(this);
-                  bar.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
-                  bar.addView(mic, new LinearLayout.LayoutParams(-2, -2));
-                  bar.addView(send, new LinearLayout.LayoutParams(-2, -2));
-
-                  LinearLayout root = new LinearLayout(this);
-                  root.setOrientation(LinearLayout.VERTICAL);
-                  root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-                  root.addView(bar);
-                  setContentView(root);
-                  if (prefs.getString("url", "").isEmpty()) settings();
-              }
-
-              @Override
-              public boolean onCreateOptionsMenu(Menu menu) {
-                  menu.add(0, 1, 0, "Settings").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
-                  menu.add(0, 2, 0, "New chat").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
-                  return true;
-              }
-
-              @Override
-              public boolean onOptionsItemSelected(MenuItem item) {
-                  if (item.getItemId() == 1) settings();
-                  else if (send.isEnabled()) {
-                      while (history.length() > 0) history.remove(0);
-                      log.setText("");
-                  }
-                  return true;
-              }
-
-              private EditText field(LinearLayout box, String hint, String key, int type) {
-                  EditText e = new EditText(this);
-                  e.setHint(hint);
-                  e.setInputType(InputType.TYPE_CLASS_TEXT | type);
-                  e.setText(prefs.getString(key, ""));
-                  box.addView(e);
-                  return e;
-              }
-
-              private void settings() {
-                  LinearLayout box = new LinearLayout(this);
-                  box.setOrientation(LinearLayout.VERTICAL);
-                  EditText url = field(box, "http://192.168.1.20:8000", "url", InputType.TYPE_TEXT_VARIATION_URI);
-                  EditText key = field(box, "API key", "key", InputType.TYPE_TEXT_VARIATION_PASSWORD);
-                  EditText model = field(box, "Model (blank = first available)", "model", 0);
-                  new AlertDialog.Builder(this).setTitle("Connect to OpenJarvis").setView(box)
-                      .setPositiveButton("Save", (d, w) -> {
-                          String u = url.getText().toString().trim().replaceAll("/+$", "");
-                          if (!u.isEmpty() && !u.startsWith("http")) u = "http://" + u;
-                          prefs.edit().putString("url", u)
-                              .putString("key", key.getText().toString().trim())
-                              .putString("model", model.getText().toString().trim()).apply();
-                      })
-                      .setNegativeButton("Cancel", null).show();
-              }
-
-              private void listen() {
-                  try {
-                      startActivityForResult(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                          .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                              RecognizerIntent.LANGUAGE_MODEL_FREE_FORM), 1);
-                  } catch (ActivityNotFoundException e) {
-                      Toast.makeText(this, "No speech service on this phone", Toast.LENGTH_LONG).show();
-                  }
-              }
-
-              @Override
-              protected void onActivityResult(int request, int result, Intent data) {
-                  super.onActivityResult(request, result, data);
-                  if (request != 1 || result != RESULT_OK || data == null) return;
-                  ArrayList<String> words = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-                  if (words != null && !words.isEmpty()) input.setText(words.get(0));
-              }
-
-              private void say(String who, String text) {
-                  log.append(who + "\n" + text + "\n\n");
-                  scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
-              }
-
-              private void send() {
-                  String text = input.getText().toString().trim();
-                  if (text.isEmpty()) return;
-                  String base = prefs.getString("url", "");
-                  String key = prefs.getString("key", "");
-                  String saved = prefs.getString("model", "");
-                  try {
-                      history.put(new JSONObject().put("role", "user").put("content", text));
-                  } catch (JSONException e) { return; }
-                  input.setText("");
-                  send.setEnabled(false);
-                  say("You", text);
-
-                  new Thread(() -> {
-                      try {
-                          String model = !saved.isEmpty() ? saved
-                              : new JSONObject(http(base + "/v1/models", key, null))
-                                  .getJSONArray("data").getJSONObject(0).getString("id");
-                          String body = new JSONObject().put("model", model)
-                              .put("messages", history).put("stream", false).toString();
-                          String reply = new JSONObject(http(base + "/v1/chat/completions", key, body))
-                              .getJSONArray("choices").getJSONObject(0)
-                              .getJSONObject("message").getString("content");
-                          JSONObject msg = new JSONObject().put("role", "assistant").put("content", reply);
-                          runOnUiThread(() -> {
-                              history.put(msg);
-                              say("SEVZ 2.0 AI", reply);
-                              send.setEnabled(true);
-                          });
-                      } catch (Exception e) {
-                          runOnUiThread(() -> {
-                              history.remove(history.length() - 1);
-                              input.setText(text);
-                              say("Couldn't reach the server. Check Settings.", String.valueOf(e.getMessage()));
-                              send.setEnabled(true);
-                          });
-                      }
-                  }).start();
-              }
-
-              private static String http(String address, String key, String body) throws IOException {
-                  HttpURLConnection c = (HttpURLConnection) new URL(address).openConnection();
-                  c.setConnectTimeout(10000);
-                  c.setReadTimeout(300000);
-                  if (!key.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + key);
-                  if (body != null) {
-                      c.setDoOutput(true);
-                      c.setRequestProperty("Content-Type", "application/json");
-                      try (OutputStream out = c.getOutputStream()) {
-                          out.write(body.getBytes(StandardCharsets.UTF_8));
-                      }
-                  }
-                  if (c.getResponseCode() >= 300) throw new IOException("Server returned " + c.getResponseCode());
-                  try (Scanner s = new Scanner(c.getInputStream(), "UTF-8").useDelimiter("\\A")) {
-                      return s.hasNext() ? s.next() : "";
-                  }
-              }
-          }
-          END_OF_FILE
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
+
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.14.3'
-      - run: gradle assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk SEVZ-AI.apk
-      - run: gh release create "build-${{ github.run_number }}" SEVZ-AI.apk --title "SEVZ 2.0 AI build ${{ github.run_number }}" --notes "Test build"
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Copy APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk SEVZ-AI.apk
+
+      - name: Create release
+        run: gh release create "build-${{ github.run_number }}" SEVZ-AI.apk --title "SEVZ 2.0 AI build ${{ github.run_number }}" --notes "SEVZ 2.0 AI full OpenJarvis client build ${{ github.run_number }}"
         env:
           GH_TOKEN: ${{ github.token }}
